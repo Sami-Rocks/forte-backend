@@ -6,7 +6,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { readConfig } from '../src/config.js';
 import { createApi } from '../src/http.js';
 import { startMonitor } from '../src/monitor.js';
-import { openStore } from '../src/store.js';
 
 async function listen(server, cleanup) {
   server.listen(0, '127.0.0.1');
@@ -28,6 +27,7 @@ async function waitFor(read, condition) {
 test('HTTP outage and recovery are written to Postgres and served by the reporting API', {
   skip: !process.env.TEST_DATABASE_URL && 'Set TEST_DATABASE_URL to a disposable Postgres database',
 }, async (t) => {
+  const { openStore } = await import('../src/store.js');
   const cleanup = [];
   t.after(async () => {
     for (const close of cleanup.reverse()) await close();

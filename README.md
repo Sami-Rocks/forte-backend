@@ -1,31 +1,51 @@
 # Forte Backend
 
-The Forte Console reporting API currently covers uptime for Gathera, Studio 282, Relay and Idaba Eats.
+Central reporting and availability monitoring for Gathera, Studio 282, Relay and Idaba Eats.
 
 ## Run locally
 
-Use Node.js 24 or newer. Provision the Postgres service with Neon CLI and run `neon deploy` from this directory. The API reads its connection string from `DATABASE_URL` in `.env.local`, `.env`, or the shell. If both files are present, `.env` takes precedence. Keep the URL server-side.
+Use Node.js 24 or newer. Provision Postgres using Neon CLI and run `neon deploy` from this directory. Set `DATABASE_URL` in the shell, `.env.local` or `.env` (if both files exist, `.env` takes precedence). Keep database credentials and all API tokens server-side.
 
 ```sh
 npm ci
 npm run build
+npm test
 npm start
 ```
 
-Startup initializes the `forte_monitoring` schema. The server listens on `127.0.0.1:4190` by default. Refer to `.env.example` for the reporting token and app health URLs. Each URL is configured server-side. Checks expect a 2xx response at the configured URL.
+Startup creates the `forte_monitoring` schema and tables. The default address is `127.0.0.1:4190`. For container hosting set `HOST=0.0.0.0` and `NODE_ENV=production`, use HTTPS at the ingress, and provision secrets through your hosting platform. Production requires a reporting token and configured ingestion tokens to be at least 32 characters, and all tokens must be distinct. Generate one random token per role (e.g. `openssl rand -hex 32`). Configure only products you wish to enable.
 
-| GET endpoint | Result |
-| --- | --- |
-| `/health` | API liveness |
-| `/api/v1/apps` | Registry and current check results |
-| `/api/v1/uptime?days=30&app=gathera` | Downtime and incidents. Days can be 7, 30, or 90. Omit the app to include all apps. |
+See `.env.example`. Read APIs fail closed when no reporting token is set. The console must call through an authenticated server-side proxy; never put the reporting token in browser bundles. Products receive only their own ingestion token. Rotate tokens by updating the relevant secret and restarting.
 
-When `REPORTING_TOKEN` is set, pass it as a Bearer token to the reporting endpoints. A Console integration should call through a server-side proxy so the token stays out of browser code.
+## API v1
 
-Two consecutive failed checks open an incident. The first successful check closes it. Incident times follow the probe cadence. An open incident accrues through the latest recorded check. An app with no configured health URL reports `unconfigured`, and checks that go stale show `unknown`.
+| Method & endpoint | Authentication | Result |
+| --- | --- | --- |
+| GET /health | None | Liveness |
+| GET /ready | None | Database readiness |
+| GET /api/v1/apps | Reporting token | Product registry, monitoring status, metric labels |
+| GET /api/v1/uptime | Reporting token | Downtime and incidents |
+| GET /api/v1/metrics | Reporting token | Financial, activity and infrastructure records, totals and daily trends |
+| GET /api/v1/overview | Reporting token | Availability, metrics and current alerts |
+| GET /api/v1/alerts | Reporting token | Active outage, stale monitor and stale report alerts |
+| PUT /api/v1/apps/:appId/reports | Product-specific token | Submit or replace one UTC day's summary |
 
-Run one monitoring process per configuration. The reporting API currently has no finance or activity feeds.
+Send the token as `Authorization: Bearer <token>`. Read endpoints support `?app=gathera` (omit for all products); period endpoints support `days=7,30,90` (default 30). Metrics include the current UTC day; uptime uses a rolling time window.
 
-## Integration test
+See [Reporting contract](docs/reporting-contract.md) for the complete integration specification.
 
-Run `TEST_DATABASE_URL=<disposable Postgres URL> npm test` to verify a failing service, persisted incident, and recovery using the HTTP API.
+## Availability and alerts
+
+Configure each product's health URL server-side. A 2xx status passes; redirects are not followed. Two consecutive failed checks open an incident. The first successful check closes it. Incident times follow the probe cadence. An open incident accrues through the last recorded check, and the API does not count monitoring gaps as downtime. An app without a health URL is unconfigured; a stale check is unknown. Historical downtime is observed downtime, not a guaranteed complete uptime percentage.
+
+Run one continuously available monitoring process per configuration; a scale-to-zero instance will not monitor continuously. Alerts are derived from stored observations on read; they are not yet delivered via email, SMS or push and cannot be acknowledged. A configured product with no report for today or yesterday produces a stale-report warning.
+
+## Tests
+
+`npm test` runs validation, aggregation and request-handler contract tests without a database. Enable live HTTP and persistence tests via:
+
+```sh
+TEST_DATABASE_URL=<disposable-postgres-url> npm test
+```
+
+Use a disposable test database, never production. Integration tests write test observations and reports.

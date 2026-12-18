@@ -45,6 +45,15 @@ export async function openStore(connectionString) {
         );
         CREATE UNIQUE INDEX IF NOT EXISTS open_incident_by_monitor
           ON forte_monitoring.incidents (monitor_id) WHERE ended_at IS NULL;
+        CREATE TABLE IF NOT EXISTS forte_monitoring.daily_reports (
+          app_id TEXT NOT NULL,
+          report_date DATE NOT NULL,
+          revision BIGINT NOT NULL,
+          payload JSONB NOT NULL,
+          received_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          PRIMARY KEY (app_id, report_date)
+        );
+        CREATE INDEX IF NOT EXISTS daily_reports_by_date ON forte_monitoring.daily_reports (report_date);
         CREATE INDEX IF NOT EXISTS incidents_by_monitor
           ON forte_monitoring.incidents (monitor_id, started_at);
       `);
@@ -56,6 +65,34 @@ export async function openStore(connectionString) {
 
   return {
     close: () => pool.end(),
+    async saveReport(appId, report) {
+      return transaction(async (client) => {
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', ['report:' + appId + ':' + report.date]);
+        const { rows: [existing] } = await client.query(
+          'SELECT revision, payload = $3::jsonb AS same FROM forte_monitoring.daily_reports WHERE app_id = $1 AND report_date = $2',
+          [appId, report.date, JSON.stringify(report)],
+        );
+        if (existing && Number(existing.revision) >= report.revision) {
+          return Number(existing.revision) === report.revision && existing.same ? 'unchanged' : 'conflict';
+        }
+        await client.query(`
+          INSERT INTO forte_monitoring.daily_reports (app_id, report_date, revision, payload)
+          VALUES ($1, $2, $3, $4::jsonb)
+          ON CONFLICT (app_id, report_date) DO UPDATE
+          SET revision = EXCLUDED.revision, payload = EXCLUDED.payload, received_at = now()
+        `, [appId, report.date, report.revision, JSON.stringify(report)]);
+        return existing ? 'updated' : 'created';
+      });
+    },
+    async listReports(appIds, from, through) {
+      const { rows } = await pool.query(`
+        SELECT app_id, payload, received_at FROM forte_monitoring.daily_reports
+        WHERE app_id = ANY($1::text[]) AND report_date BETWEEN $2 AND $3
+        ORDER BY report_date, app_id
+      `, [appIds, from, through]);
+      return rows.map((row) => ({ ...row.payload, appId: row.app_id, receivedAt: row.received_at.toISOString() }));
+    },
+    async ping() { await pool.query('SELECT 1'); },
     async snapshot(monitorId, now, from) {
       const { rows } = await pool.query(`
         SELECT recent.checked_at AS "checkedAt", recent.result, recent.http_status AS "httpStatus",
