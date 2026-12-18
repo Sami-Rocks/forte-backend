@@ -32,11 +32,18 @@ export async function uptimeReport(apps, store, days, now, interval) {
   const summaries = await Promise.all(apps.map(async (app) => {
     const reading = await snapshot(app, store, now, from);
     const status = formatStatus(app, reading, now, interval);
-    if (!app.monitorId || !status.lastCheck) return { ...status, downtimeSeconds: null };
+    if (!app.monitorId || !status.lastCheck) return { ...status, downtimeSeconds: null, probes: null };
+    const counts = await store.probeStats(app.monitorId, from, now);
+    const probes = {
+      ...counts,
+      failed: counts.total - counts.passed,
+      successfulCheckPercent: counts.total ? 100 * counts.passed / counts.total : null,
+      expectedChecks: Math.floor(days * day / interval),
+    };
     let downtimeMs = 0;
 
     for (const record of reading.history) {
-      const through = record.endedAt ?? Date.parse(status.lastCheck.checkedAt);
+      const through = Math.min(now, record.endedAt ?? Date.parse(status.lastCheck.checkedAt));
       const elapsed = Math.max(0, through - Math.max(from, record.startedAt));
       downtimeMs += elapsed;
       incidents.push({
@@ -47,7 +54,7 @@ export async function uptimeReport(apps, store, days, now, interval) {
         downtimeSeconds: Math.floor(elapsed / 1000),
       });
     }
-    return { ...status, downtimeSeconds: Math.floor(downtimeMs / 1000) };
+    return { ...status, downtimeSeconds: counts.total ? Math.floor(downtimeMs / 1000) : null, probes };
   }));
 
   incidents.sort((left, right) => right.startedAt.localeCompare(left.startedAt));

@@ -36,7 +36,7 @@ See [Reporting contract](docs/reporting-contract.md) for the complete integratio
 
 ## Availability and alerts
 
-Configure each product's health URL server-side. A 2xx status passes; redirects are not followed. Two consecutive failed checks open an incident. The first successful check closes it. Incident times follow the probe cadence. An open incident accrues through the last recorded check, and the API does not count monitoring gaps as downtime. An app without a health URL is unconfigured; a stale check is unknown. Historical downtime is observed downtime, not a guaranteed complete uptime percentage.
+Configure each product's health URL server-side. A 2xx status passes; redirects are not followed. Two consecutive failed checks open an incident. The first successful check closes it. Incident times follow the probe cadence. An open incident accrues through the last recorded check, and the API does not count monitoring gaps as downtime. An app without a health URL is unconfigured; a stale check is unknown. The report includes successful/failed probe counts, expected checks, successful-check percentage, average and p95 successful-response latency. Successful-check percentage is not time-based uptime; compare observed and expected sample counts. Historical downtime is estimated from observations, not a guaranteed complete uptime percentage.
 
 Run one continuously available monitoring process per configuration; a scale-to-zero instance will not monitor continuously. Alerts are derived from stored observations on read; they are not yet delivered via email, SMS or push and cannot be acknowledged. A configured product with no report for today or yesterday produces a stale-report warning.
 

@@ -37,6 +37,8 @@ export async function openStore(connectionString) {
         );
         CREATE INDEX IF NOT EXISTS checks_by_monitor
           ON forte_monitoring.checks (monitor_id, id);
+        CREATE INDEX IF NOT EXISTS checks_by_monitor_time
+          ON forte_monitoring.checks (monitor_id, checked_at);
         CREATE TABLE IF NOT EXISTS forte_monitoring.incidents (
           id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
           monitor_id TEXT NOT NULL,
@@ -93,6 +95,19 @@ export async function openStore(connectionString) {
       return rows.map((row) => ({ ...row.payload, appId: row.app_id, receivedAt: row.received_at.toISOString() }));
     },
     async ping() { await pool.query('SELECT 1'); },
+    async probeStats(monitorId, from, through) {
+      const { rows: [row] } = await pool.query(`
+        SELECT count(*) AS total,
+          count(*) FILTER (WHERE result = 'pass') AS passed,
+          round(avg(latency_ms) FILTER (WHERE result = 'pass')) AS avg_latency,
+          percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) FILTER (WHERE result = 'pass') AS p95_latency
+        FROM forte_monitoring.checks
+        WHERE monitor_id = $1 AND checked_at > $2 AND checked_at <= $3
+      `, [monitorId, from, through]);
+      return { total: Number(row.total), passed: Number(row.passed),
+        averageLatencyMs: row.avg_latency == null ? null : Number(row.avg_latency),
+        p95LatencyMs: row.p95_latency == null ? null : Math.round(Number(row.p95_latency)) };
+    },
     async snapshot(monitorId, now, from) {
       const { rows } = await pool.query(`
         SELECT recent.checked_at AS "checkedAt", recent.result, recent.http_status AS "httpStatus",
@@ -124,6 +139,13 @@ export async function openStore(connectionString) {
           INSERT INTO forte_monitoring.checks (monitor_id, checked_at, result, http_status, latency_ms)
           VALUES ($1, $2, $3, $4, $5)
         `, [monitorId, check.checkedAt, check.result, check.httpStatus, check.latencyMs]);
+        // A stopped monitor cannot establish an outage throughout an unobserved gap.
+        if (last && check.checkedAt - Number(last.checkedAt) > 2 * interval) {
+          await client.query(`
+            UPDATE forte_monitoring.incidents SET ended_at = $2
+            WHERE monitor_id = $1 AND ended_at IS NULL
+          `, [monitorId, Number(last.checkedAt)]);
+        }
         if (check.result === 'pass') {
           await client.query(`
             UPDATE forte_monitoring.incidents SET ended_at = $2
