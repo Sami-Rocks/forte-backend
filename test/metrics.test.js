@@ -112,7 +112,8 @@ test('HTTP contract: auth, scoped writes, retries, corrections, reporting, alert
   assert.equal(overview.metrics.totals.finance.cashCollectedMinor, 12000);
   assert.equal(overview.metrics.records.length, 1);
   assert.ok(overview.alerts.some((alert) => alert.appId === 'relay' && alert.type === 'report_stale'));
-  assert.ok(!overview.alerts.some((alert) => alert.appId === 'gathera'));
+  assert.ok(!overview.alerts.some((alert) => alert.appId === 'gathera' && alert.type === 'report_stale'));
+  assert.ok(overview.alerts.some((alert) => alert.appId === 'gathera' && alert.type === 'monitor_stale'));
   assert.equal((await get('/api/v1/metrics?app=unknown')).status, 404);
   assert.equal((await get('/api/v1/metrics?days=8')).status, 400);
   const large = await send('gathera-writer', { ...value, extra: 'a'.repeat(18000) });

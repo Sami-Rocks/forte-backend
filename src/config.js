@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { sources } from './sources.js';
 
 const registry = [
   ['gathera', 'Gathera', 'Forte product', 'GATHERA', 'Check-ins', 'SMS sent'],
@@ -19,7 +20,16 @@ export function readConfig(env = process.env) {
   const apps = registry.map(([id, name, category, prefix, primaryMetric, secondaryMetric]) => {
     const variable = prefix + '_HEALTH_URL';
     const identity = { id, name, category, primaryMetric, secondaryMetric, ingestToken: env[prefix + '_INGEST_TOKEN'] || null };
-    const target = env[variable]?.trim();
+    const source = sources[id];
+    if (source) {
+      const origin = URL.parse(env[prefix + '_REPORTING_ORIGIN'] || source.origin);
+      if (!origin || origin.protocol !== 'https:' || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) {
+        throw new Error(prefix + '_REPORTING_ORIGIN must be an HTTPS origin');
+      }
+      identity.sourceOrigin = origin.origin;
+      identity.sourceToken = env[prefix + '_REPORTING_TOKEN'] || null;
+    }
+    const target = env[variable]?.trim() || (identity.sourceOrigin ? identity.sourceOrigin + '/health' : null);
     if (!target) return identity;
     const url = URL.parse(target);
     if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.hash) {
@@ -29,7 +39,7 @@ export function readConfig(env = process.env) {
     return { ...identity, url, monitorId };
   });
   const token = env.REPORTING_TOKEN || null;
-  const credentials = [token, ...apps.map((app) => app.ingestToken)].filter(Boolean);
+  const credentials = [token, ...apps.flatMap((app) => [app.ingestToken, app.sourceToken])].filter(Boolean);
   if (new Set(credentials).size !== credentials.length) throw new Error('Reporting and ingestion tokens must be distinct');
   if (env.NODE_ENV === 'production' && (!token || credentials.some((value) => value.length < 32))) {
     throw new Error('Production requires REPORTING_TOKEN and configured tokens of at least 32 characters');

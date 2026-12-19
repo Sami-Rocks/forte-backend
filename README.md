@@ -49,3 +49,29 @@ TEST_DATABASE_URL=<disposable-postgres-url> npm test
 ```
 
 Use a disposable test database, never production. Integration tests write test observations and reports.
+
+### Pull reporting from connected products
+
+The backend now reads the dedicated reporting APIs from Gathera, Studio 282 and
+Idaba Eats on demand (7/30/90 inclusive UTC dates). Their documented production
+origins and /health targets are configured by default. Relay has no verified
+reporting contract yet. Set server-only secrets in the Forte Cloud Run service:
+
+| Forte runtime variable | Matching product runtime variable |
+| --- | --- |
+| `GATHERA_REPORTING_TOKEN` | Gathera SMS: `FORTE_REPORTING_API_TOKEN` |
+| `STUDIO_282_REPORTING_TOKEN` | Studio 282: `FORTE_REPORTING_TOKEN` |
+| `IDABA_EATS_REPORTING_TOKEN` | Idaba: `FORTE_REPORTING_TOKEN` |
+
+Use Secret Manager and never place these values in frontend or Git configuration.
+Each token must match the deployed product's dedicated reporting credential, and
+differ from all other tokens. Optional `<PRODUCT>_REPORTING_ORIGIN` overrides
+accept HTTPS origins only. `<PRODUCT>_HEALTH_URL` still overrides the health URL.
+
+Authenticated `GET /api/v1/overview` returns product-native data in
+`metrics.sources`, and `GET /api/v1/metrics` returns it in `sources`.
+Each source section independently reports connected, unconfigured, unavailable,
+or unsupported; totals include known days only and nulls remain unknown.
+Source finance is **not** merged into the existing Forte cash ledger: paid
+order values, gross merchant sales, service fees and verified SMS purchases are
+not interchangeable with Forte cash or net earnings. No product data is mutated.

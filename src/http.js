@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { sourceReports } from './sources.js';
 import { appStatus, uptimeReport } from './reporting.js';
 import { InputError, metricsReport, validateReport, dateString } from './metrics.js';
 
@@ -88,19 +89,23 @@ export function createHandler(config, store) {
         const statuses = await Promise.all(apps.map((app) => appStatus(app, store, now, config.interval)));
         return json(response, 200, { apps: statuses.map((status, index) => ({
           ...status, primaryMetric: apps[index].primaryMetric, secondaryMetric: apps[index].secondaryMetric,
-          reportingEnabled: Boolean(apps[index].ingestToken),
+          reportingEnabled: Boolean(apps[index].ingestToken || apps[index].sourceToken),
         })) });
       }
       const days = Number(url.searchParams.get('days') ?? 30);
       if (![7, 30, 90].includes(days)) return json(response, 400, { error: 'days must be 7, 30, or 90' });
       if (url.pathname === '/api/v1/uptime') return json(response, 200, await uptimeReport(apps, store, days, now, config.interval));
-      if (url.pathname === '/api/v1/metrics') return json(response, 200, await metricsReport(apps, store, days, now));
-      const [uptime, metrics] = await Promise.all([
+      if (url.pathname === '/api/v1/metrics') {
+        const [metrics, sources] = await Promise.all([metricsReport(apps, store, days, now), sourceReports(apps, days, now)]);
+        return json(response, 200, { ...metrics, sources });
+      }
+      const [uptime, metrics, sources] = await Promise.all([
         uptimeReport(apps, store, days, now, config.interval), metricsReport(apps, store, days, now),
+        sourceReports(apps, days, now),
       ]);
       const alerts = alertsFor(apps, uptime, metrics, now);
       if (url.pathname === '/api/v1/alerts') return json(response, 200, { asOf: new Date(now).toISOString(), alerts });
-      return json(response, 200, { uptime, metrics, alerts });
+      return json(response, 200, { uptime, metrics: { ...metrics, sources }, alerts });
     } catch (error) {
       if ([400, 413, 415].includes(error.status)) return json(response, error.status, { error: error.message }, error.status === 413 ? { connection: 'close' } : {});
       // Avoid including request bodies, credentials or database connection details in logs.

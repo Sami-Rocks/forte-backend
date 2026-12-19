@@ -10,7 +10,7 @@
     "start": "node --env-file-if-exists=.env.local --env-file-if-exists=.env src/server.js",
     "dev": "node --watch --env-file-if-exists=.env.local --env-file-if-exists=.env src/server.js",
     "test": "node --test",
-    "build": "node --check src/config.js && node --check src/store.js && node --check src/monitor.js && node --check src/reporting.js && node --check src/metrics.js && node --check src/http.js && node --check src/server.js"
+    "build": "node --check src/sources.js && node --check src/config.js && node --check src/store.js && node --check src/monitor.js && node --check src/reporting.js && node --check src/metrics.js && node --check src/http.js && node --check src/server.js"
   },
   "dependencies": {
     "@neon/config": "^1.16.0",
