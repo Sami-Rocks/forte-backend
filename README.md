@@ -60,7 +60,7 @@ reporting contract yet. Set server-only secrets in the Forte Cloud Run service:
 | Forte runtime variable | Matching product runtime variable |
 | --- | --- |
 | `GATHERA_REPORTING_TOKEN` | Gathera SMS: `FORTE_REPORTING_API_TOKEN` |
-| `STUDIO_282_REPORTING_TOKEN` | Studio 282: `FORTE_REPORTING_TOKEN` |
+| `STUDIO282_REPORTING_TOKEN` | Studio 282: `FORTE_REPORTING_TOKEN` |
 | `IDABA_EATS_REPORTING_TOKEN` | Idaba: `FORTE_REPORTING_TOKEN` |
 
 Use Secret Manager and never place these values in frontend or Git configuration.

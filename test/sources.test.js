@@ -52,3 +52,11 @@ test('source credentials are separate; health is configured for known products',
   assert.throws(() => readConfig({ GATHERA_REPORTING_TOKEN: 'same', REPORTING_TOKEN: 'same' }));
   assert.throws(() => readConfig({ GATHERA_REPORTING_ORIGIN: 'http://example.com' }));
 });
+
+test('uses the configured STUDIO282_REPORTING_TOKEN safely', () => {
+  const getToken = env => readConfig(env).apps.find(app => app.id === 'studio-282').sourceToken;
+  assert.equal(getToken({ STUDIO282_REPORTING_TOKEN: 'configured' }), 'configured');
+  assert.equal(getToken({ STUDIO_282_REPORTING_TOKEN: 'legacy' }), 'legacy');
+  assert.throws(() => getToken({ STUDIO282_REPORTING_TOKEN: 'one', STUDIO_282_REPORTING_TOKEN: 'two' }), /disagree/);
+  assert.throws(() => readConfig({ REPORTING_TOKEN: 'reused', STUDIO282_REPORTING_TOKEN: 'reused' }), /distinct/);
+});

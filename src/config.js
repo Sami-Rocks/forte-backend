@@ -27,7 +27,12 @@ export function readConfig(env = process.env) {
         throw new Error(prefix + '_REPORTING_ORIGIN must be an HTTPS origin');
       }
       identity.sourceOrigin = origin.origin;
-      identity.sourceToken = env[prefix + '_REPORTING_TOKEN'] || null;
+      const legacyToken = env[prefix + '_REPORTING_TOKEN'];
+      const studioToken = id === 'studio-282' ? env.STUDIO282_REPORTING_TOKEN : undefined;
+      if (studioToken && legacyToken && studioToken !== legacyToken) {
+        throw new Error('Studio 282 reporting credential variables disagree');
+      }
+      identity.sourceToken = studioToken || legacyToken || null;
     }
     const target = env[variable]?.trim() || (identity.sourceOrigin ? identity.sourceOrigin + '/health' : null);
     if (!target) return identity;
